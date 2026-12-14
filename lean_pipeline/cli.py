@@ -19,6 +19,22 @@ from . import graph, runner
 from .db import write_db
 from .pipeline import build_records
 
+PROGRESS_MIN_FILES = 50  # below this, parsing is quick enough that a bar is just noise
+
+
+def _progress(it, total: int, enabled: bool, desc: str):
+    """Wrap `it` in a tqdm bar if tqdm is installed, stderr is a terminal and the job is large.
+
+    tqdm is an optional extra: the pipeline itself stays standard-library only.
+    """
+    if not enabled or total < PROGRESS_MIN_FILES or not sys.stderr.isatty():
+        return it
+    try:
+        from tqdm import tqdm
+    except ImportError:
+        return it
+    return tqdm(it, total=total, desc=desc, unit="file", file=sys.stderr, leave=False)
+
 
 def cmd_extract(args: argparse.Namespace) -> int:
     root = Path(args.repo).resolve()
@@ -32,7 +48,8 @@ def cmd_extract(args: argparse.Namespace) -> int:
         print(f"error: no .lean files under {root}", file=sys.stderr)
         return 2
     print(f"[lean-pipeline] parsing {len(files)} files under {root}", file=sys.stderr)
-    raw = list(runner.run_extractor(root, files))
+    raw = list(_progress(runner.run_extractor(root, files), len(files),
+                         not (args.quiet or args.no_progress), "parsing"))
     core = runner.core_names()
     ext = build_records(root, raw, core)
 
@@ -167,6 +184,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--jsonl", help="also write one JSON record per declaration")
     p.add_argument("--quiet", action="store_true", help="do not print individual warnings")
     p.add_argument("--rebuild", action="store_true", help="rebuild the Lean extractor first")
+    p.add_argument("--no-progress", action="store_true",
+                   help="never show a progress bar (shown only for large repositories when tqdm is installed)")
     p.set_defaults(fn=cmd_extract)
 
     p = sub.add_parser("show", help="show the record for a declaration")

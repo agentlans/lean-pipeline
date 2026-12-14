@@ -8,7 +8,7 @@ This tool extracts theorem statements, dependencies, and proof structures from a
 
 * Install `elan`. The file `extractor/lean-toolchain` sets `leanprover/lean4:v4.36.0`.
 * The extractor parses with the Lean core it was built with. If the target repository uses a different Lean version, write that version into `extractor/lean-toolchain` and run the pipeline again to rebuild the extractor. The extractor builds and passes the tests with `v4.28.0` through `v4.37.0-rc2`.
-* Install Python 3.11 or later. The tool uses the Python standard library only.
+* Install Python 3.11 or later. The tool uses the Python standard library only. If [`tqdm`](https://pypi.org/project/tqdm/) happens to be installed, `extract` shows a progress bar while parsing repositories with 50 or more files (disable with `--no-progress`; `--quiet` also hides it).
 
 ### Run the Pipeline
 
