@@ -50,6 +50,11 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(lemma["parameters"], ["{n : ℕ}", "ih : P n"])
         self.assertEqual(lemma["parameters_detail"][0]["binder"], "implicit")
 
+    def test_variable_binders_are_context_variables(self) -> None:
+        # `variable` binders of enclosing sections (layout of the `variable` node differs by Lean version)
+        self.assertEqual(self.rec("useNotation")["context_variables"], ["(n : ℕ)"])
+        self.assertIn("{α : Type*}", self.rec("Sample.example_ind")["context_variables"])
+
     def test_anonymous_declarations_get_location_uid(self) -> None:
         examples = [r for r in self.ext.records if r["kind"] == "example"]
         self.assertTrue(examples)
@@ -82,6 +87,35 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(r["parse_status"], "ok")
         self.assertEqual(r["statement"], "(a ⊞ 0) ⊞ 0 = a")
         self.assertEqual(r["proof_dependencies"], ["Sample.myop_zero"])
+
+    def test_scoped_notation_with_partially_unknown_open(self) -> None:
+        r = self.rec("Sample.uses_scoped_op")
+        self.assertEqual(r["parse_status"], "ok")
+        self.assertEqual(r["statement"], "a ⊠ 0 = a")
+
+    def test_local_notation_does_not_leak_into_importers(self) -> None:
+        r = self.rec("local_notation_does_not_leak")
+        self.assertEqual(r["parse_status"], "ok", r.get("parse_error"))
+        self.assertEqual(r["parameters"], ["ψ₀ : Nat"])
+
+    def test_generic_tactic_stops_at_inline_alternative(self) -> None:
+        r = self.rec("inline_alternatives")
+        self.assertEqual(r["parse_status"], "ok", r.get("parse_error"))
+
+    def test_set_image_builder_and_attribute_markers(self) -> None:
+        r = self.rec("Sample.set_image_builder")
+        self.assertEqual(r["parse_status"], "ok")
+        self.assertEqual(r["statement"], "{n + 1 | n : Nat} = {m | ∃ n, n + 1 = m}")
+
+    def test_replayed_notation_from_attributes_scoped_ns_and_notation3(self) -> None:
+        # Sample/Replay.lean imports two modules, so the syntax of one of them is replayed
+        for uid, stmt in [("Sample.Other.uses_attr_notation", "a ⭢βᶠ a"),
+                          ("Sample.Other.uses_scoped_ns", "a† = a + 1"),
+                          ("Sample.Other.uses_notation3", "∃₃ n : Nat, n = 0"),
+                          ("Sample.Other.uses_scoped_notation3", "Γ₀(1, 2) = 3")]:
+            r = self.rec(uid)
+            self.assertEqual(r["parse_status"], "ok", r.get("parse_error"))
+            self.assertEqual(r["statement"], stmt)
 
     def test_constructors_and_fields_resolve(self) -> None:
         names = {a["name"] for a in self.ext.aux_names}

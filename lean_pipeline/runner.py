@@ -30,12 +30,22 @@ def binary_path() -> Path:
     return EXTRACTOR_DIR / ".lake" / "build" / "bin" / "lean-extract"
 
 
+def _extractor_inputs() -> list[Path]:
+    """Files whose change requires rebuilding (a new `lean-toolchain` changes the Lean version)."""
+    return [EXTRACTOR_DIR / "lean-toolchain", EXTRACTOR_DIR / "lakefile.toml",
+            EXTRACTOR_DIR / "Main.lean", *EXTRACTOR_DIR.glob("LeanExtract/**/*.lean"),
+            *EXTRACTOR_DIR.glob("LeanExtract.lean")]
+
+
 def ensure_built(rebuild: bool = False) -> Path:
-    """Build the extractor with `lake` if needed (Lean core only; no Mathlib)."""
+    """Build the extractor with `lake` if it is missing or outdated (Lean core only; no Mathlib)."""
     exe = binary_path()
-    if rebuild or not exe.exists():
+    stale = exe.exists() and any(
+        p.exists() and p.stat().st_mtime > exe.stat().st_mtime for p in _extractor_inputs())
+    if rebuild or stale or not exe.exists():
         print("[lean-pipeline] building extractor (lake build)...", file=sys.stderr)
         _run(["lake", "build"], cwd=EXTRACTOR_DIR)
+        os.utime(exe)  # `lake build` leaves the binary untouched when nothing changed
     return exe
 
 

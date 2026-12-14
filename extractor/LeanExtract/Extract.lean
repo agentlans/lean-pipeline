@@ -361,26 +361,26 @@ partial def walk (stx : Syntax) : WM Unit := do
     else if k == ``Lean.binderIdent || k == `Lean.Parser.Term.binderIdent then
       bindIdents stx
     else if binderKinds.contains k then
-      bindIdents args[1]!
+      bindIdents (args.getD 1 .missing)
       walkArgs (args.extract 2 args.size)
     else if k == ``Lean.Parser.Term.forall then
       -- `∀ x y (z : T), body`: plain identifiers and holes are binders
-      for b in args[1]!.getArgs do
+      for b in (args.getD 1 .missing).getArgs do
         if b.isIdent then addLocalName b.getId else walk b
       walkArgs (args.extract 2 args.size)
     else if k == `«term{_:_//_}» then
       -- `{x : T // p x}`
-      bindIdents args[1]!
+      bindIdents (args.getD 1 .missing)
       walkArgs (args.extract 2 args.size)
     else if k == ``Lean.Parser.Term.structInstField then
       -- `field x y := v`: the binders after the field name are local
-      let rest := args[1]!
+      let rest := (args.getD 1 .missing)
       if rest.getNumArgs > 0 && rest[0].getKind == nullKind then
         for b in rest[0].getArgs do walkFunBinder b
         walkArgs (rest.getArgs.extract 1 rest.getNumArgs)
       else walk rest
     else if k == ``Lean.Parser.Term.basicFun then
-      for b in args[0]!.getArgs do walkFunBinder b
+      for b in (args.getD 0 .missing).getArgs do walkFunBinder b
       walkArgs (args.extract 1 args.size)
     else if k == ``Lean.Parser.Term.letId || k == `Lean.Parser.Term.haveId
         || k == ``Lean.Parser.Tactic.rcasesPat.one || k == ``Lean.Parser.Term.namedPattern then
@@ -401,7 +401,7 @@ partial def walk (stx : Syntax) : WM Unit := do
       for a in args do
         if !a.isIdent && !(a.getKind == nullKind && a.getArgs.all (·.isIdent)) then walk a
     else if k == ``Lean.Parser.Term.proj then
-      walk args[0]!
+      walk (args.getD 0 .missing)
     else if k == ``Lean.Parser.Term.namedArgument then
       walkArgs (args.extract 3 args.size)
     else if k == ``Lean.Parser.Tactic.generalize then
@@ -410,14 +410,14 @@ partial def walk (stx : Syntax) : WM Unit := do
     else if letDeclKinds.contains k then
       walkLetDecl stx
     else if k == ``Lean.Parser.Term.sufficesDecl then
-      let name? ← if args[0]!.getNumArgs > 0 then some <$> textOf args[0]![0] else pure none
-      bindIdents args[0]!
-      addAssertion "suffices" name? (some (← textOf args[1]!)) (← lineOf stx)
-      walk args[1]!
-      blockOfTerm "suffices" name? #[] args[2]!
+      let name? ← if (args.getD 0 .missing).getNumArgs > 0 then some <$> textOf (args.getD 0 .missing)[0] else pure none
+      bindIdents (args.getD 0 .missing)
+      addAssertion "suffices" name? (some (← textOf (args.getD 1 .missing))) (← lineOf stx)
+      walk (args.getD 1 .missing)
+      blockOfTerm "suffices" name? #[] (args.getD 2 .missing)
     else if k == ``Lean.Parser.Term.byTactic || k == ``Lean.Parser.Term.byTactic' then
       let ctx := (← read).kw.getD "by"
-      blockOfSeq (if ctx == "by" then "by" else s!"{ctx}_by") none #[] args[1]!
+      blockOfSeq (if ctx == "by" then "by" else s!"{ctx}_by") none #[] (args.getD 1 .missing)
     else if tacticSeqKinds.contains k then
       blockOfSeq "seq" none #[] stx
     else if k == ``Lean.calcSteps then
@@ -431,7 +431,7 @@ partial def walk (stx : Syntax) : WM Unit := do
         if a.getKind != nullKind || (a.getArgs.all (·.getKind != ``Lean.Parser.Term.matchDiscr)) then
           walk a
     else if k == ``Lean.Parser.Term.show then
-      addAssertion "show" none (some (← textOf args[1]!)) (← lineOf stx)
+      addAssertion "show" none (some (← textOf (args.getD 1 .missing))) (← lineOf stx)
       walkArgs args
     else
       let kw := match args[0]? with

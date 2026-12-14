@@ -6,7 +6,8 @@ This tool extracts theorem statements, dependencies, and proof structures from a
 
 ### System Requirements
 
-* Install `elan`. The file `extractor/lean-toolchain` pins `leanprover/lean4:v4.34.1`.
+* Install `elan`. The file `extractor/lean-toolchain` pins `leanprover/lean4:v4.36.0`.
+* The extractor parses with the Lean core it was built with. If the target repository uses a different Lean version, write that version into `extractor/lean-toolchain` and run the pipeline again, which rebuilds the extractor. The extractor builds and passes the tests with `v4.28.0` through `v4.37.0-rc2`.
 * Install Python 3.11 or later. The tool uses only the Python standard library.
 
 ### Run the Pipeline
@@ -38,7 +39,12 @@ python3 -m unittest discover tests
 The pipeline runs in five sequential stages:
 
 1. **Parse source files:** Lean parses each file with `Parser.parseCommand` in an environment that contains Lean core and `Compat.lean`. Error recovery stays active. `Compat.lean` maps common Mathlib syntax (`lemma`, `ℝ`, `∑ x ∈ s, f`, `‖x‖`, `Type*`) to valid syntax nodes. Unknown tactics (`linarith [h]`, `field_simp at h ⊢`) parse as generic *name + arguments* nodes.
-2. **Replay repository syntax extensions:** The tool executes `notation`, `infix`, `syntax`, and `macro` commands, together with their surrounding `namespace`, `section`, `open`, and `set_option` commands. It replays these extensions into each importing file in import order. Proofs and definitions do not elaborate.
+2. **Run repository syntax extensions:** The tool executes `notation`, `infix`, `syntax`, `macro`, `notation3`, and `scoped[NS]` commands, together with their surrounding `namespace`, `section`, `open`, and `set_option` commands. It also creates the notation that known attributes would register (cslib's `@[reduction_sys]` and `@[lts]`). When the body of a `macro` or `elab` fails to elaborate, the tool still loads its syntax. Proofs and definitions are never elaborated.
+   Files are processed in import order, and each file sees the syntax of its imports as it would in Lean:
+   * A file starts from the cached parser state of the import with the largest import closure.
+   * The parser entries (tokens, parsers, categories, scoped entries) of its other imports are added directly, without re-elaborating them. Only `syntax foo := …` abbreviations are re-elaborated, because importers refer to the constant they declare.
+   * `local` notation, root-level `open`s, and unclosed namespaces do not leak into importers.
+   * A cached parser state is dropped after its last importer has been processed.
 3. **Traverse syntax trees:** For each declaration, `lean-extract` records:
 * Declaration kind and namespace-qualified name
 * Binders and unmodified source statement text
@@ -130,10 +136,16 @@ mkdir -p out
 
 ```
 
+`cslib` and `mathlib4` are the `v4.36.0` release archives, unpacked into `cslib-4.36.0/` and `mathlib4-4.36.0/`. Neither is built.
+
 | Repository | Files | Declarations | Warnings | Partially Parsed | Runtime |
 | --- | --- | --- | --- | --- | --- |
 | `awesome-lean4` | 6 | 28 | 0 | 0 | `0.6 s` |
 | `mathematics_in_lean` | 89 | 1651 | 3 | 2 | `~2 s` |
+| `cslib` (Lean `v4.36.0`) | 351 | 5631 | 1 | 0 | `6 s` |
+| `mathlib4` (Lean `v4.36.0`) | 9322 | 272125 | 833 | 213 | `~140 s`, 3 GB peak |
+
+The cslib warning is accurate: the body of its `create_lts` elaborator needs the unbuilt `LTS.mk`, so only its syntax is loaded. Most remaining Mathlib warnings are in meta code using syntax from unbuilt dependencies (Qq `~q(...)`/`=Q`, ProofWidgets `jsx%`, `Cli`) or hand-written Mathlib parsers.
 
 The 3 warnings in `mathematics_in_lean` come from Mathlib permutation-cycle notation (`c[1, 2, 3]`). `Compat.lean` omits this rule because a `c[` token breaks standard `c[i]` indexing.
 
@@ -145,7 +157,9 @@ Because the pipeline uses only syntax without type elaboration:
 * **Unresolved term dot-notation:** Dot notation on terms (`h.trans`, `(f x).symm`) cannot resolve without types. The resolver drops terms attributed to local `h` or marks them with `via_field`.
 * **No notation expansion:** The extractor does not map notation uses back to underlying constants (for example, `a ⊞ b` does not record `myop`).
 * **Syntactic strategy labels:** Proof strategy classifications (`induction`, `case_analysis`, `contradiction`, `calc`, `direct`, `forward_reasoning`, `tactic_sequence`, `term`) reflect top-level tactics, not mathematical proof structure.
-* **Fixed parser version and shim list:** `Compat.lean` covers a curated subset of Mathlib syntax; add rules there when new `parse_error` warnings appear. The parser targets Lean `v4.34.1`, so repositories on other Lean versions can fail if syntax changed between releases.
+* **Notation from unbuilt dependencies:** Notation of a dependency that is not part of the repository (Mathlib for cslib, Batteries for Mathlib) is only known if `Compat.lean` provides it. Shims are global: they do not depend on which dependency modules a file imports.
+* **Curated shim list:** `Compat.lean` covers a subset of Mathlib, Batteries, and Qq syntax. Add rules there when new `parse_error` warnings appear.
+* **Parser version:** The parser is the Lean core of the extractor's toolchain, so build the extractor with the target repository's Lean version. An older core does not know newer syntax. For example, cslib (`v4.36.0`) extracted with `v4.28.0`–`v4.31.0` gives 5–7 `parse_error` warnings instead of 1, and 1 partially parsed declaration, on `@[deprecated … +typeChanged]` and `grind => …`. With `v4.35.0`–`v4.37.0-rc2`, the cslib output is identical to `v4.36.0`.
 
 ## License
 
