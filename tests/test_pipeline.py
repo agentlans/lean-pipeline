@@ -227,6 +227,37 @@ class PipelineTest(unittest.TestCase):
         g = self.graph(level="file", examples=True)
         self.assertIn(("Sample/UsesNotation.lean", "Sample/Notation.lean"), g.edges)
 
+    def test_web_api(self) -> None:
+        import threading
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+        from lean_pipeline.web import Explorer, make_handler
+
+        ex = Explorer(self.db)
+        d = ex.decl({"uid": "Sample.lemma_A"})
+        self.assertIn("Sample.P", [e["target"] for e in d["deps"] if e["origin"] == "repo"])
+        self.assertEqual(ex.used_by_count("Sample.P"), ex.users({"uid": "Sample.P"})["total"])
+        self.assertGreaterEqual(ex.used_by_count("Sample.P"), 4)
+        g = ex.graph({"uid": "Sample.lemma_A", "depth": "1", "dir": "deps"})
+        self.assertEqual({n["uid"] for n in g["nodes"]}, {"Sample.lemma_A", "Sample.P"})
+        self.assertIn({"source": "Sample.lemma_A", "target": "Sample.P", "roles": ["statement"]}, g["edges"])
+        self.assertTrue(any(x["uid"] == "Sample.lemma_A" for x in ex.search({"q": "lemma_A"})["declarations"]))
+        fg = ex.file_graph({"path": "Sample/UsesNotation.lean", "depth": "1"})
+        self.assertIn({"source": "Sample/UsesNotation.lean", "target": "Sample/Notation.lean", "roles": ["import"]},
+                      fg["edges"])
+        self.assertIn("Sample", [c["name"] for c in ex.namespace({"ns": ""})["children"]])
+        # Over HTTP: page and JSON endpoint.
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(ex, False))
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        try:
+            base = f"http://127.0.0.1:{httpd.server_address[1]}"
+            self.assertIn(b"<html", urllib.request.urlopen(base + "/").read())
+            r = json.load(urllib.request.urlopen(base + "/api/decl?uid=Sample.lemma_A"))
+            self.assertEqual(r["decl"]["uid"], "Sample.lemma_A")
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+
     def test_dot_output(self) -> None:
         opt = graph.Options(examples=True, isolated=True)
         src = graph.to_dot(self.graph(examples=True, isolated=True), opt)

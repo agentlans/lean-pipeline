@@ -4,6 +4,7 @@
     python -m lean_pipeline show DB NAME
     python -m lean_pipeline graph DB [--format dot|json|svg] [--focus NAME] [--level decl|file|namespace] ...
     python -m lean_pipeline stats DB
+    python -m lean_pipeline serve DB [--port 8000]
 """
 
 from __future__ import annotations
@@ -174,6 +175,14 @@ def cmd_stats(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_serve(args: argparse.Namespace) -> int:
+    if not Path(args.db).exists():
+        raise SystemExit(f"error: database {args.db} not found")
+    from .web import serve
+    serve(Path(args.db), args.host, args.port, args.verbose)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="lean_pipeline", description="Syntactic extraction for Lean 4 repositories")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -226,6 +235,13 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("stats", help="summary statistics")
     p.add_argument("db")
     p.set_defaults(fn=cmd_stats)
+
+    p = sub.add_parser("serve", help="interactive web explorer for a database")
+    p.add_argument("db")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--verbose", action="store_true", help="log requests and query times")
+    p.set_defaults(fn=cmd_serve)
 
     args = ap.parse_args(argv)
     return args.fn(args)

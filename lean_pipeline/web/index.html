@@ -1,0 +1,898 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lean pipeline explorer</title>
+<style>
+:root {
+  color-scheme: light;
+  --surface-0: #f6f6f4; --surface-1: #ffffff; --surface-2: #efefef; --border: #dddddd;
+  --text-primary: #191919; --text-secondary: #666666; --link: #1b64be; --accent: #257de0;
+  --bar: #257de0; --code-bg: #f4f4f2;
+  --k1: #257de0; --k2: #f47230; --k3: #00b894; --k4: #f2a600; --k5: #ee7fac; --k6: #008a17; --k7: #6a4ce2;
+  --critical: #c62828; --warning: #a86b00; --edge: #9a9a9a; --edge-hi: #191919;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --surface-0: #111111; --surface-1: #191919; --surface-2: #262626; --border: #333333;
+    --text-primary: #efefef; --text-secondary: #9c9c9c; --link: #84b9f3; --accent: #338ced;
+    --bar: #338ced; --code-bg: #202020;
+    --k1: #338ced; --k2: #e76624; --k3: #00a888; --k4: #d28e05; --k5: #e24d8b; --k6: #0aac23; --k7: #9887ef;
+    --critical: #ef6c6c; --warning: #e0a030; --edge: #5c5c5c; --edge-hi: #efefef;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--surface-0);
+       color: var(--text-primary); }
+a { color: var(--link); text-decoration: none; cursor: pointer; }
+a:hover { text-decoration: underline; }
+code, pre, .mono { font-family: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; }
+pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px;
+      overflow: auto; margin: 6px 0; white-space: pre-wrap; word-break: break-word; }
+header { position: sticky; top: 0; z-index: 10; display: flex; gap: 18px; align-items: center; padding: 8px 18px;
+         background: var(--surface-1); border-bottom: 1px solid var(--border); }
+header .brand { font-weight: 650; white-space: nowrap; }
+header nav a { margin-right: 14px; color: var(--text-secondary); }
+header nav a.active { color: var(--text-primary); font-weight: 600; }
+#search-wrap { position: relative; flex: 1; max-width: 560px; }
+#search { width: 100%; padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px;
+          background: var(--surface-0); color: var(--text-primary); font-size: 14px; }
+#suggest { position: absolute; top: 36px; left: 0; right: 0; background: var(--surface-1); border: 1px solid var(--border);
+           border-radius: 6px; box-shadow: 0 6px 24px rgba(0,0,0,.18); max-height: 70vh; overflow: auto; display: none; }
+#suggest .sec { padding: 4px 10px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em;
+                color: var(--text-secondary); background: var(--surface-2); }
+#suggest .it { padding: 5px 10px; cursor: pointer; display: flex; gap: 8px; align-items: baseline; }
+#suggest .it.sel, #suggest .it:hover { background: var(--surface-2); }
+#suggest .it .sub { color: var(--text-secondary); font-size: 12px; margin-left: auto; white-space: nowrap;
+                    overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
+main { padding: 18px 22px 60px; max-width: 1400px; margin: 0 auto; }
+main.wide { max-width: none; padding: 0; }
+h1 { font-size: 20px; margin: 0 0 4px; word-break: break-all; }
+h2 { font-size: 15px; margin: 22px 0 8px; }
+h3 { font-size: 13px; margin: 14px 0 6px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .03em; }
+.muted { color: var(--text-secondary); }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; margin-bottom: 14px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 14px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 12px 0 18px; }
+.tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; }
+.tile .v { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.tile .l { color: var(--text-secondary); font-size: 12px; }
+.badge { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; padding: 1px 7px; border-radius: 10px;
+         background: var(--surface-2); color: var(--text-primary); white-space: nowrap; }
+.badge .dot, .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
+.badge.crit { color: var(--critical); font-weight: 600; }
+.badge.warn { color: var(--warning); font-weight: 600; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { font-size: 12px; color: var(--text-secondary); font-weight: 600; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.bars .row { display: grid; grid-template-columns: minmax(90px, 38%) 1fr auto; gap: 8px; align-items: center; padding: 2px 0;
+             border-radius: 4px; }
+.bars .row:hover { background: var(--surface-2); }
+.bars .lab { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bars .track { height: 12px; }
+.bars .fill { height: 12px; background: var(--bar); border-radius: 0 4px 4px 0; min-width: 2px; }
+.bars .val { font-variant-numeric: tabular-nums; color: var(--text-secondary); font-size: 12px; min-width: 56px; text-align: right; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.chip { display: inline-flex; gap: 5px; align-items: center; padding: 2px 8px; border: 1px solid var(--border); border-radius: 12px;
+        background: var(--surface-1); font-size: 12.5px; max-width: 100%; }
+.chip a { overflow-wrap: anywhere; }
+.card { min-width: 0; }
+.chip .r { font-size: 10px; color: var(--text-secondary); }
+.chip.ext { color: var(--text-secondary); }
+.btn { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 6px; border: 1px solid var(--border);
+       background: var(--surface-1); color: var(--text-primary); cursor: pointer; font-size: 13px; }
+.btn:hover { background: var(--surface-2); text-decoration: none; }
+.btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+.row-flex { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 16px 0 10px; }
+.tabs a { padding: 6px 12px; color: var(--text-secondary); border-bottom: 2px solid transparent; }
+.tabs a.on { color: var(--text-primary); border-color: var(--accent); font-weight: 600; text-decoration: none; }
+.tree div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; padding: 1px 0; }
+.tree .t { font-weight: 600; }
+.crumbs a, .crumbs span { font-size: 13px; }
+.src { counter-reset: ln; padding: 0; }
+.src span { display: block; padding: 0 12px 0 0; }
+.src span::before { counter-increment: ln; content: attr(data-l); display: inline-block; width: 52px; padding-right: 12px;
+                    text-align: right; color: var(--text-secondary); user-select: none; }
+.pager { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+.loading { color: var(--text-secondary); padding: 20px; }
+.err { color: var(--critical); }
+/* graph */
+#gwrap { display: grid; grid-template-columns: 1fr 360px; height: calc(100vh - 51px); }
+#gcanvas { position: relative; overflow: hidden; background: var(--surface-0); }
+#gsvg { width: 100%; height: 100%; display: block; cursor: grab; user-select: none; }
+#gsvg.panning { cursor: grabbing; }
+#gside { border-left: 1px solid var(--border); background: var(--surface-1); overflow: auto; padding: 12px 14px; }
+#gctl { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+        background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font-size: 12.5px;
+        box-shadow: 0 2px 10px rgba(0,0,0,.08); }
+#gctl label { display: inline-flex; gap: 4px; align-items: center; color: var(--text-secondary); }
+#gctl select, #gctl input[type=number] { background: var(--surface-0); color: var(--text-primary); border: 1px solid var(--border);
+        border-radius: 4px; padding: 2px 4px; font-size: 12.5px; }
+#gctl input[type=number] { width: 54px; }
+#glegend { position: absolute; bottom: 10px; left: 10px; background: var(--surface-1); border: 1px solid var(--border);
+           border-radius: 8px; padding: 6px 10px; font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px 12px; max-width: 70%; }
+#glegend span { display: inline-flex; align-items: center; gap: 5px; }
+#gstatus { position: absolute; bottom: 10px; right: 10px; font-size: 12px; color: var(--text-secondary);
+           background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px; padding: 3px 8px; }
+#gtip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px;
+        padding: 6px 9px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.15); max-width: 460px; display: none; z-index: 5; }
+.node circle, .node rect { stroke: var(--surface-1); stroke-width: 2px; cursor: pointer; }
+.node.seed circle, .node.seed rect { stroke: var(--text-primary); stroke-width: 2.5px; }
+.node.partial circle, .node.partial rect { stroke: var(--critical); stroke-dasharray: 3 2; stroke-width: 2.5px; }
+.node.sel circle, .node.sel rect { stroke: var(--accent); stroke-width: 4px; }
+.node text { fill: var(--text-primary); paint-order: stroke; stroke: var(--surface-0); stroke-width: 3px;
+             pointer-events: none; }
+.nolabels .node text { display: none; }
+.dim .node.hi text { display: inline; }
+.node .more { font-size: .85em; fill: var(--text-secondary); }
+.edge { stroke: var(--edge); stroke-width: 1.2px; fill: none; }
+.edge.statement { stroke-dasharray: 5 3; }
+.dim .node:not(.hi) { opacity: .18; }
+.dim .edge:not(.hi) { opacity: .08; }
+.edge.hi { stroke: var(--edge-hi); stroke-width: 1.8px; }
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">Lean explorer</span>
+  <div id="search-wrap">
+    <input id="search" placeholder="Search declarations, files, namespaces, tactics…  ( / )" autocomplete="off" spellcheck="false">
+    <div id="suggest"></div>
+  </div>
+  <nav>
+    <a href="#/" data-nav="overview">Overview</a>
+    <a href="#/ns/" data-nav="ns">Namespaces</a>
+    <a href="#/graph" data-nav="graph">Graph</a>
+    <a href="#/warnings" data-nav="warnings">Warnings</a>
+  </nav>
+</header>
+<main id="main"><div class="loading">Loading…</div></main>
+<script>
+"use strict";
+// ---------------------------------------------------------------------------------------------- utils
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const fmt = n => (n ?? 0).toLocaleString();
+const enc = encodeURIComponent;
+async function api(path, params = {}) {
+  const qs = new URLSearchParams(params).toString();
+  const r = await fetch(`/api/${path}${qs ? "?" + qs : ""}`);
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+const main = $("#main");
+
+// Declaration kinds -> categorical slots (fixed order; color follows the kind, never the rank).
+const KIND_GROUPS = [
+  ["Theorem / lemma", ["theorem", "lemma", "proof_wanted"], "--k1"],
+  ["Definition", ["def", "abbrev", "opaque"], "--k2"],
+  ["Instance", ["instance"], "--k3"],
+  ["Structure / class", ["structure", "class"], "--k4"],
+  ["Inductive", ["inductive", "class inductive", "coinductive"], "--k5"],
+  ["Example", ["example"], "--k6"],
+  ["Other (axiom, …)", [], "--k7"],
+];
+const KIND_VAR = {};
+for (const [, ks, v] of KIND_GROUPS) for (const k of ks) KIND_VAR[k] = v;
+const kindVar = k => k === "file" ? "--k1" : (KIND_VAR[k] || "--k7");
+const kindColor = k => `var(${kindVar(k)})`;
+const kindBadge = k => `<span class="badge"><span class="dot" style="background:${kindColor(k)}"></span>${esc(k)}</span>`;
+const partialBadge = st => st && st !== "ok" ? ` <span class="badge crit" title="The parser rejected part of this declaration">⚠ partial parse</span>` : "";
+
+const declHref = uid => `#/decl/${enc(uid)}`;
+const fileHref = p => `#/file/${enc(p)}`;
+const nsHref = ns => `#/ns/${enc(ns)}`;
+const tacHref = t => `#/tactic/${enc(t)}`;
+const declLink = (uid, label) => `<a class="mono" href="${declHref(uid)}">${esc(label ?? uid)}</a>`;
+const fileLink = (p, line) => `<a class="mono" href="${fileHref(p)}">${esc(p)}${line ? ":" + line : ""}</a>`;
+const displayName = d => d.name || `(anonymous ${d.kind}) ${d.uid}`;
+
+function bars(rows, {href, total, label = r => r.k} = {}) {
+  if (!rows.length) return `<div class="muted">none</div>`;
+  const max = Math.max(...rows.map(r => r.n));
+  return `<div class="bars">` + rows.map(r => {
+    const pct = total ? ` · ${(100 * r.n / total).toFixed(1)}%` : "";
+    const lab = href ? `<a href="${href(r)}" title="${esc(label(r))}">${esc(label(r))}</a>` : `<span title="${esc(label(r))}">${esc(label(r))}</span>`;
+    return `<div class="row" title="${esc(label(r))}: ${fmt(r.n)}${pct}"><div class="lab">${lab}</div>
+      <div class="track"><div class="fill" style="width:${(100 * r.n / max).toFixed(2)}%"></div></div>
+      <div class="val">${fmt(r.n)}</div></div>`;
+  }).join("") + `</div>`;
+}
+
+// ---------------------------------------------------------------------------------------------- router
+const routes = [
+  [/^\/?$/, viewOverview, "overview"],
+  [/^\/decl\/(.+)$/, viewDecl, null],
+  [/^\/file\/(.+)$/, viewFile, null],
+  [/^\/ns\/(.*)$/, viewNamespace, "ns"],
+  [/^\/tactic\/(.+)$/, viewTactic, null],
+  [/^\/warnings$/, viewWarnings, "warnings"],
+  [/^\/search$/, viewSearch, null],
+  [/^\/graph(?:\/(decl|file)\/(.+))?$/, viewGraph, "graph"],
+];
+let currentGraph = null;
+function route() {
+  const raw = location.hash.slice(1) || "/";
+  const [path, qs] = raw.split("?");
+  const params = Object.fromEntries(new URLSearchParams(qs || ""));
+  hideSuggest();
+  if (currentGraph) { currentGraph.stop(); currentGraph = null; }
+  for (const [re, fn, nav] of routes) {
+    const m = path.match(re);
+    if (m) {
+      document.querySelectorAll("header nav a").forEach(a => a.classList.toggle("active", a.dataset.nav === nav));
+      main.className = fn === viewGraph ? "wide" : "";
+      main.innerHTML = `<div class="loading">Loading…</div>`;
+      window.scrollTo(0, 0);
+      Promise.resolve(fn(...m.slice(1).map(x => x === undefined ? undefined : decodeURIComponent(x)), params))
+        .catch(e => { main.innerHTML = `<div class="card err">${esc(e.message)}</div>`; console.error(e); });
+      return;
+    }
+  }
+  main.innerHTML = `<div class="card err">Unknown page</div>`;
+}
+window.addEventListener("hashchange", route);
+
+// ---------------------------------------------------------------------------------------------- search
+const search = $("#search"), suggest = $("#suggest");
+let sugItems = [], sugSel = -1, sugTimer = null, sugSeq = 0;
+function hideSuggest() { suggest.style.display = "none"; sugSel = -1; }
+search.addEventListener("input", () => {
+  clearTimeout(sugTimer);
+  const q = search.value.trim();
+  if (!q) return hideSuggest();
+  sugTimer = setTimeout(async () => {
+    const seq = ++sugSeq;
+    const r = await api("search", {q, limit: 12});
+    if (seq !== sugSeq) return;
+    sugItems = [];
+    let h = "";
+    const sec = (title, list, mk) => {
+      if (!list.length) return;
+      h += `<div class="sec">${title}</div>`;
+      for (const x of list) { const [href, html] = mk(x); h += `<div class="it" data-i="${sugItems.length}">${html}</div>`; sugItems.push(href); }
+    };
+    sec("Declarations", r.declarations, d => [declHref(d.uid),
+      `<span class="dot" style="background:${kindColor(d.kind)}"></span><span class="mono">${esc(displayName(d))}</span><span class="sub">${esc(d.kind)} · ${esc(d.file)}</span>`]);
+    sec("Namespaces", r.namespaces.slice(0, 5), n => [nsHref(n.name), `<span class="mono">${esc(n.name)}</span><span class="sub">${fmt(n.declarations)} decls</span>`]);
+    sec("Files", r.files.slice(0, 5), f => [fileHref(f.path), `<span class="mono">${esc(f.module)}</span><span class="sub">${esc(f.path)}</span>`]);
+    sec("Tactics", r.tactics.slice(0, 5), t => [tacHref(t.k), `<span class="mono">${esc(t.k)}</span><span class="sub">${fmt(t.n)} uses</span>`]);
+    h += `<div class="sec">Enter: all results for “${esc(q)}”</div>`;
+    suggest.innerHTML = h || `<div class="it muted">No matches</div>`;
+    suggest.style.display = "block";
+    sugSel = -1;
+  }, 140);
+});
+search.addEventListener("keydown", e => {
+  const items = suggest.querySelectorAll(".it[data-i]");
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    if (!items.length) return;
+    sugSel = (sugSel + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+    items.forEach((el, i) => el.classList.toggle("sel", i === sugSel));
+    items[sugSel].scrollIntoView({block: "nearest"});
+  } else if (e.key === "Enter") {
+    location.hash = sugSel >= 0 ? sugItems[sugSel] : `#/search?q=${enc(search.value.trim())}`;
+    hideSuggest(); search.blur();
+  } else if (e.key === "Escape") { hideSuggest(); search.blur(); }
+});
+suggest.addEventListener("mousedown", e => {
+  const it = e.target.closest(".it[data-i]");
+  if (it) { e.preventDefault(); location.hash = sugItems[+it.dataset.i]; hideSuggest(); search.blur(); }
+});
+search.addEventListener("blur", () => setTimeout(hideSuggest, 150));
+document.addEventListener("keydown", e => {
+  if (e.key === "/" && document.activeElement !== search && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) {
+    e.preventDefault(); search.focus(); search.select();
+  }
+});
+
+async function viewSearch(params) {
+  const q = params.q || "";
+  const kind = params.kind || "";
+  search.value = q;
+  const r = await api("search", {q, limit: 300, kind});
+  const kinds = [...new Set(r.declarations.map(d => d.kind))];
+  main.innerHTML = `<h1>Results for “${esc(q)}”</h1>
+    <div class="row-flex muted">${fmt(r.declarations.length)} declarations${r.declarations.length >= 300 ? " (first 300)" : ""}
+      · filter: <a href="#/search?q=${enc(q)}">all</a>${kinds.map(k => ` <a href="#/search?q=${enc(q)}&kind=${enc(k)}">${esc(k)}</a>`).join("")}</div>
+    <div class="grid" style="margin-top:12px">
+      <div class="card" style="grid-column: span 2">${declTable(r.declarations, {file: true})}</div>
+      <div>
+        <div class="card"><h3>Namespaces</h3>${r.namespaces.map(n => `<div><a class="mono" href="${nsHref(n.name)}">${esc(n.name)}</a> <span class="muted">${fmt(n.declarations)}</span></div>`).join("") || "<span class='muted'>none</span>"}</div>
+        <div class="card"><h3>Files</h3>${r.files.map(f => `<div>${fileLink(f.path)}</div>`).join("") || "<span class='muted'>none</span>"}</div>
+        <div class="card"><h3>Tactics</h3>${r.tactics.map(t => `<div><a class="mono" href="${tacHref(t.k)}">${esc(t.k)}</a> <span class="muted">${fmt(t.n)}</span></div>`).join("") || "<span class='muted'>none</span>"}</div>
+      </div>
+    </div>`;
+}
+
+function declTable(rows, {file = false, extra = null} = {}) {
+  if (!rows.length) return `<div class="muted">none</div>`;
+  return `<table><tr><th>Kind</th><th>Name</th>${file ? "<th>Location</th>" : "<th class='num'>Line</th>"}${extra ? `<th>${extra[0]}</th>` : ""}</tr>` +
+    rows.map(d => `<tr><td>${kindBadge(d.kind)}</td><td>${declLink(d.uid, displayName(d))}${partialBadge(d.parse_status)}</td>
+      ${file ? `<td>${fileLink(d.file, d.start_line)}</td>` : `<td class="num">${d.start_line}</td>`}${extra ? `<td>${extra[1](d)}</td>` : ""}</tr>`).join("") + `</table>`;
+}
+
+// ---------------------------------------------------------------------------------------------- overview
+async function viewOverview() {
+  const o = await api("overview");
+  const c = o.counts;
+  const tile = (v, l, href) => `<div class="tile"><div class="v">${href ? `<a href="${href}">${fmt(v)}</a>` : fmt(v)}</div><div class="l">${l}</div></div>`;
+  main.innerHTML = `<h1>${esc(o.root.split("/").pop() || o.root)}</h1>
+    <div class="muted mono">${esc(o.db)}</div>
+    <div class="tiles">
+      ${tile(c.declarations, "declarations")}${tile(c.files, "files")}${tile(c.namespaces, "namespaces", "#/ns/")}
+      ${tile(c.references, "references")}${tile(c.warnings, "warnings", "#/warnings")}${tile(c.partial, "partially parsed")}
+    </div>
+    <div class="grid">
+      <div class="card"><h3>Declarations by kind</h3>${bars(o.kinds, {total: c.declarations})}</div>
+      <div class="card"><h3>Most used declarations <span class="muted" style="text-transform:none">(distinct users)</span></h3><div id="mostused" class="muted">Computing…</div></div>
+      <div class="card"><h3>Top-level namespaces</h3>${bars(o.top_namespaces, {href: r => nsHref(r.k)})}</div>
+      <div class="card"><h3>Most used tactics</h3>${bars(o.tactics, {href: r => tacHref(r.k)})}</div>
+      <div class="card"><h3>Main proof strategies</h3>${bars(o.strategies)}</div>
+      <div class="card"><h3>Reference origins</h3>${bars(o.origins, {total: c.references})}</div>
+      <div class="card"><h3>Most imported files</h3>${bars(o.most_imported, {href: r => fileHref(r.k), label: r => r.k})}</div>
+      <div class="card"><h3>Largest files <span class="muted" style="text-transform:none">(declarations)</span></h3>${bars(o.largest_files, {href: r => fileHref(r.k)})}</div>
+    </div>`;
+  const mu = await api("most_used");
+  const el = $("#mostused");
+  if (el) el.outerHTML = bars(mu.map(d => ({k: d.uid, n: d.n, name: d.name || d.uid})), {href: r => declHref(r.k), label: r => r.name});
+}
+
+// ---------------------------------------------------------------------------------------------- declaration
+async function viewDecl(uid, params) {
+  const r = await api("decl", {uid});
+  if (r.redirect) { location.replace(declHref(r.redirect)); return; }
+  if (r.error) {
+    main.innerHTML = `<div class="card err">${esc(r.error)}</div>` +
+      (r.candidates?.length ? `<div class="card">Did you mean: ${r.candidates.map(c => `<div>${declLink(c)}</div>`).join("")}</div>` : "");
+    return;
+  }
+  const d = r.decl, rec = r.record, ps = rec.proof_structure || {};
+  const tab = params.tab || "overview";
+  // Namespace breadcrumb
+  const parts = (d.namespace === "[anonymous]" ? "" : d.namespace || "").split(".").filter(Boolean);
+  const crumbs = [`<a href="${nsHref("")}">root</a>`].concat(parts.map((p, i) => `<a href="${nsHref(parts.slice(0, i + 1).join("."))}">${esc(p)}</a>`)).join(" . ");
+  const repoDeps = r.deps.filter(e => e.origin === "repo"), coreDeps = r.deps.filter(e => e.origin === "core"),
+        unres = r.deps.filter(e => e.origin === "unresolved");
+  const roleTag = e => `<span class="r">${e.roles.map(x => x === "statement" ? "stmt" : x).join("+")}</span>`;
+  const depChip = e => e.origin === "repo"
+    ? `<span class="chip" title="${esc(e.file || "")} — lines ${e.lines.join(", ")}${e.via_field ? " — via field/dot notation" : ""}${e.ambiguous ? " — may be shadowed by an external constant" : ""}"><span class="dot" style="background:${kindColor(e.kind)}"></span>${declLink(e.target, e.name)}${e.target !== e.name ? ` <span class="r">→ ${esc(e.target)}</span>` : ""}${roleTag(e)}${e.ambiguous ? " <span class='r'>?</span>" : ""}</span>`
+    : `<span class="chip ext mono" title="lines ${e.lines.join(", ")}">${esc(e.name)}${roleTag(e)}</span>`;
+  const T = (id, label) => `<a class="${tab === id ? "on" : ""}" href="${declHref(d.uid)}?tab=${id}">${label}</a>`;
+  main.innerHTML = `
+    <div class="crumbs muted">${crumbs}</div>
+    <h1 class="mono">${esc(displayName(d))}</h1>
+    <div class="row-flex" style="margin:6px 0 12px">
+      ${kindBadge(d.kind)}${partialBadge(d.parse_status)}
+      ${(rec.modifiers || []).map(m => `<span class="badge">${esc(m)}</span>`).join("")}
+      ${(rec.attributes || []).map(a => `<span class="badge mono">@[${esc(a)}]</span>`).join("")}
+      <span>${fileLink(d.file, d.start_line)}${d.end_line !== d.start_line ? "–" + d.end_line : ""}</span>
+      <span style="flex:1"></span>
+      <a class="btn primary" href="#/graph/decl/${enc(d.uid)}">◉ Explore graph</a>
+      <a class="btn" href="#/graph/decl/${enc(d.uid)}?dir=deps&depth=2">Dependency tree</a>
+      <a class="btn" href="#/graph/decl/${enc(d.uid)}?dir=users&depth=1">Users graph</a>
+    </div>
+    <div class="tabs">${T("overview", "Overview")}${T("deps", `Uses (${repoDeps.length + coreDeps.length + unres.length})`)}${T("users", `Used by (${fmt(r.used_by_count)})`)}${T("proof", `Proof (${r.tactics.length} steps)`)}${T("source", "Source")}${T("json", "Record")}</div>
+    <div id="tab"></div>`;
+  const tabEl = $("#tab");
+  if (tab === "overview") {
+    tabEl.innerHTML = `
+      ${d.doc ? `<div class="card"><h3>Documentation</h3><div style="white-space:pre-wrap">${esc(d.doc)}</div></div>` : ""}
+      <div class="card"><h3>Signature</h3><pre>${esc(d.signature || d.statement || "")}</pre>
+        ${r.parameters.length ? `<h3>Parameters</h3><table><tr><th>Binder</th><th>Names</th><th>Type</th></tr>${r.parameters.map(p => `<tr><td class="muted">${esc(p.binder)}</td><td class="mono">${esc(p.names)}</td><td class="mono">${esc(p.type)}</td></tr>`).join("")}</table>` : ""}
+        ${rec.auto_bound_implicits?.length ? `<div class="muted" style="margin-top:6px">Auto-bound implicits: <span class="mono">${esc(rec.auto_bound_implicits.join(" "))}</span></div>` : ""}
+        ${rec.context_variables?.length ? `<div class="muted" style="margin-top:6px">Section variables: <span class="mono">${esc(rec.context_variables.map(v => v.text || v).join(" "))}</span></div>` : ""}
+      </div>
+      ${r.members.length ? `<div class="card"><h3>Constructors & fields</h3><div class="chips">${r.members.map(m => `<span class="chip mono">${esc(m.name)} <span class="r">${esc(m.kind)}</span></span>`).join("")}</div></div>` : ""}
+      <div class="grid">
+        <div class="card"><h3>Uses in this repository (${repoDeps.length})</h3><div class="chips">${repoDeps.map(depChip).join("") || "<span class='muted'>none</span>"}</div>
+          <div style="margin-top:8px"><a href="${declHref(d.uid)}?tab=deps">All references →</a></div></div>
+        <div class="card"><h3>Used by (${fmt(r.used_by_count)})</h3><div id="ub-mini" class="muted">Loading…</div></div>
+      </div>
+      ${ps.mode ? `<div class="card"><h3>Proof structure</h3>
+        <div class="row-flex"><span class="badge">mode: ${esc(ps.mode)}</span><span class="badge">strategy: ${esc(ps.main_strategy)}${ps.induction_variable ? " on " + esc(ps.induction_variable) : ""}</span>
+          ${ps.main_tactic ? `<span class="badge">main tactic: <a href="${tacHref(ps.main_tactic)}">${esc(ps.main_tactic)}</a></span>` : ""}</div>
+        ${r.branches.length ? `<h3>Branches</h3><div class="chips">${r.branches.map(b => `<span class="chip mono">${esc(b.label)}${b.vars ? " " + esc(b.vars) : ""} <span class="r">L${b.line}</span></span>`).join("")}</div>` : ""}
+        ${r.assertions.length ? `<h3>Intermediate assertions</h3><table>${r.assertions.map(a => `<tr><td class="muted">${esc(a.kind)}</td><td class="mono">${esc(a.name || "")}</td><td class="mono">${esc(a.type || "")}</td><td class="num muted">${a.line ?? ""}</td></tr>`).join("")}</table>` : ""}
+        ${rec.proof_outline?.length ? `<h3>Outline</h3><pre>${esc(rec.proof_outline.join("\n"))}</pre>` : ""}
+      </div>` : ""}
+      ${d.parse_status !== "ok" || r.warnings.length ? `<div class="card"><h3>Warnings</h3>${d.parse_error ? `<div class="err mono">${esc(d.parse_error)}</div>` : ""}${r.warnings.map(w => `<div class="mono"><span class="badge warn">${esc(w.kind)}</span> L${w.line}:${w.col} ${esc(w.message)}</div>`).join("")}</div>` : ""}`;
+    const u = await api("users", {uid: d.uid, limit: 30});
+    const el = $("#ub-mini");
+    if (el) el.outerHTML = u.users.length ? `<div class="chips">${u.users.map(x => `<span class="chip"><span class="dot" style="background:${kindColor(x.kind)}"></span>${declLink(x.uid, displayName(x))}<span class="r">${esc(x.roles.replace("statement", "stmt"))}</span></span>`).join("")}</div>
+      ${u.total > 30 ? `<div style="margin-top:8px"><a href="${declHref(d.uid)}?tab=users">All ${fmt(u.total)} users →</a></div>` : ""}` : `<span class="muted">Not used by any declaration of the repository.</span>`;
+  } else if (tab === "deps") {
+    const sec = (t, list, note) => `<div class="card"><h3>${t} (${list.length})</h3>${note ? `<div class="muted" style="margin-bottom:6px">${note}</div>` : ""}<div class="chips">${list.map(depChip).join("") || "<span class='muted'>none</span>"}</div></div>`;
+    tabEl.innerHTML = sec("Repository", repoDeps, "Constructors and fields point to their parent type. stmt = used in the statement, proof = used in the proof; ? = may be shadowed by an external constant.")
+      + sec("Lean core", coreDeps) + sec("Unresolved (outside the repository and Lean core)", unres);
+  } else if (tab === "users") {
+    await usersTab(tabEl, d.uid, params);
+  } else if (tab === "proof") {
+    tabEl.innerHTML = r.tactics.length ? `<div class="card tree">${r.tactics.map(t => `<div style="padding-left:${t.depth * 18}px" title="${esc(t.text || "")}"><span class="muted mono" style="display:inline-block;width:46px">L${t.line ?? ""}</span><a class="t mono" href="${tacHref(t.tactic)}">${esc(t.tactic)}</a> <span class="mono muted">${esc((t.text || "").split("\n")[0].slice(0, 160))}</span></div>`).join("")}</div>` : `<div class="card muted">No proof steps recorded.</div>`;
+  } else if (tab === "source") {
+    tabEl.innerHTML = `<pre class="src">${(d.source || "").split("\n").map((l, i) => `<span data-l="${d.start_line + i}">${esc(l) || " "}</span>`).join("")}</pre>`;
+  } else if (tab === "json") {
+    tabEl.innerHTML = `<pre>${esc(JSON.stringify(rec, null, 2))}</pre>`;
+  }
+}
+
+async function usersTab(el, uid, params) {
+  const off = +(params.offset || 0), role = params.role || "";
+  const u = await api("users", {uid, offset: off, limit: 200, role});
+  const base = `${declHref(uid)}?tab=users${role ? "&role=" + role : ""}`;
+  el.innerHTML = `<div class="row-flex" style="margin-bottom:8px"><span class="muted">Filter:</span>
+      <a href="${declHref(uid)}?tab=users">all</a><a href="${declHref(uid)}?tab=users&role=statement">in statement</a><a href="${declHref(uid)}?tab=users&role=proof">in proof</a></div>
+    ${pager(u.total, off, 200, o => `${base}&offset=${o}`)}
+    <div class="card">${declTable(u.users, {file: true, extra: ["Role", x => esc(x.roles)]})}</div>`;
+}
+
+function pager(total, off, lim, href) {
+  if (total <= lim) return `<div class="muted">${fmt(total)} total</div>`;
+  return `<div class="pager">${off > 0 ? `<a class="btn" href="${href(Math.max(0, off - lim))}">← prev</a>` : ""}
+    <span class="muted">${fmt(off + 1)}–${fmt(Math.min(total, off + lim))} of ${fmt(total)}</span>
+    ${off + lim < total ? `<a class="btn" href="${href(off + lim)}">next →</a>` : ""}</div>`;
+}
+
+// ---------------------------------------------------------------------------------------------- file
+async function viewFile(path) {
+  const r = await api("file", {path});
+  if (r.error) { main.innerHTML = `<div class="card err">${esc(r.error)}</div>`; return; }
+  const f = r.file;
+  const repoImps = r.imports.filter(i => i.path), extImps = r.imports.filter(i => !i.path);
+  const dirs = f.path.split("/");
+  main.innerHTML = `
+    <div class="muted mono">${esc(dirs.slice(0, -1).join("/"))}/</div>
+    <h1 class="mono">${esc(f.module)}</h1>
+    <div class="row-flex" style="margin:6px 0 12px">
+      <span class="badge">${fmt(f.declarations)} declarations</span>
+      ${f.warnings ? `<span class="badge warn">⚠ ${f.warnings} warnings</span>` : ""}
+      <span class="badge">${r.imports.length} imports</span><span class="badge">imported by ${r.imported_by.length}</span>
+      <span style="flex:1"></span>
+      <a class="btn primary" href="#/graph/file/${enc(f.path)}">◉ Import graph</a>
+      <a class="btn" href="#/graph/decl/${enc(r.declarations.filter(d => d.name).slice(0, 40).map(d => d.uid).join("\n"))}?depth=0">Declarations graph</a>
+    </div>
+    <div class="grid">
+      <div class="card"><h3>Imports (${r.imports.length})</h3>
+        ${repoImps.map(i => `<div>${fileLink(i.path)}</div>`).join("")}
+        ${extImps.map(i => `<div class="mono muted" title="not in this repository">${esc(i.module)}</div>`).join("")}
+        ${r.imports.length ? "" : "<span class='muted'>none</span>"}</div>
+      <div class="card"><h3>Imported by (${r.imported_by.length})</h3><div style="max-height:360px;overflow:auto">
+        ${r.imported_by.map(p => `<div>${fileLink(p)}</div>`).join("") || "<span class='muted'>none</span>"}</div></div>
+      <div class="card"><h3>Files whose declarations this file uses most</h3>${bars(r.uses_files.slice(0, 20).map(x => ({k: x.file, n: x.n})), {href: x => fileHref(x.k)})}</div>
+    </div>
+    ${r.warnings.length ? `<div class="card"><h3>Warnings</h3>${r.warnings.map(w => `<div class="mono"><span class="badge warn">${esc(w.kind)}</span> L${w.line}:${w.col} ${esc(w.message)}</div>`).join("")}</div>` : ""}
+    <div class="card"><h3>Declarations</h3>${declTable(r.declarations, {extra: ["Strategy", x => esc(x.main_strategy || "")]})}</div>`;
+}
+
+// ---------------------------------------------------------------------------------------------- namespace
+async function viewNamespace(ns) {
+  ns = ns || "";
+  const r = await api("namespace", {ns});
+  const parts = ns.split(".").filter(Boolean);
+  const crumbs = [`<a href="${nsHref("")}">root</a>`].concat(parts.map((p, i) => `<a href="${nsHref(parts.slice(0, i + 1).join("."))}">${esc(p)}</a>`)).join(" . ");
+  const kids = r.children.slice().sort((a, b) => b.total - a.total);
+  main.innerHTML = `<div class="crumbs muted">${crumbs}</div><h1 class="mono">${esc(ns || "(root namespace)")}</h1>
+    <div class="row-flex" style="margin:6px 0 12px"><span class="badge">${fmt(r.count)} declarations directly in this namespace</span>
+      <span class="badge">${kids.length} sub-namespaces</span><span style="flex:1"></span>
+      ${r.declarations.length ? `<a class="btn primary" href="#/graph/decl/${enc(r.declarations.filter(d => d.name).slice(0, 60).map(d => d.uid).join("\n"))}?depth=0">◉ Graph of these declarations</a>` : ""}</div>
+    <div class="grid">
+      <div class="card"><h3>Sub-namespaces (by total declarations)</h3><div style="max-height:480px;overflow:auto">${bars(kids.map(k => ({k: k.name, n: k.total})), {href: x => nsHref(x.k), label: x => x.k.slice(ns ? ns.length + 1 : 0)})}</div></div>
+      <div class="card"><h3>Files</h3><div style="max-height:480px;overflow:auto">${bars(r.files.map(x => ({k: x.path, n: x.n})), {href: x => fileHref(x.k)})}</div></div>
+    </div>
+    <div class="card"><h3>Declarations${r.declarations.length < r.count ? ` (first ${fmt(r.declarations.length)})` : ""}</h3>${declTable(r.declarations, {file: true})}</div>`;
+}
+
+// ---------------------------------------------------------------------------------------------- tactic
+async function viewTactic(name, params) {
+  const off = +(params.offset || 0);
+  const r = await api("tactic", {name, offset: off, limit: 200});
+  main.innerHTML = `<h1 class="mono">${esc(name)}</h1>
+    <div class="row-flex" style="margin:6px 0 12px"><span class="badge">${fmt(r.uses)} uses</span><span class="badge">in ${fmt(r.declarations_total)} declarations</span></div>
+    <div class="grid">
+      <div class="card"><h3>Examples</h3>${r.examples.map(x => `<div style="margin-bottom:6px">${declLink(x.uid)} <span class="muted">L${x.line}</span><pre>${esc(x.text)}</pre></div>`).join("") || "<span class='muted'>none</span>"}</div>
+      <div class="card"><h3>Proof strategy when this is the main tactic</h3>${bars(r.as_main_tactic)}</div>
+    </div>
+    ${pager(r.declarations_total, off, 200, o => `${tacHref(name)}?offset=${o}`)}
+    <div class="card"><h3>Declarations using it most</h3>${declTable(r.declarations, {file: true, extra: ["Uses", x => fmt(x.uses)]})}</div>`;
+}
+
+// ---------------------------------------------------------------------------------------------- warnings
+async function viewWarnings(params) {
+  const off = +(params.offset || 0), kind = params.kind || "";
+  const r = await api("warnings", {offset: off, limit: 200, kind});
+  const o = await api("overview");
+  main.innerHTML = `<h1>Warnings</h1>
+    <div class="row-flex" style="margin:6px 0 12px"><a href="#/warnings">all (${fmt(o.counts.warnings)})</a>
+      ${o.warning_kinds.map(k => `<a href="#/warnings?kind=${enc(k.k)}">${esc(k.k)} (${fmt(k.n)})</a>`).join("")}</div>
+    ${pager(r.total, off, 200, x => `#/warnings?offset=${x}${kind ? "&kind=" + enc(kind) : ""}`)}
+    <div class="card"><table><tr><th>Kind</th><th>Location</th><th>Message</th></tr>
+      ${r.warnings.map(w => `<tr><td><span class="badge warn">${esc(w.kind)}</span></td><td style="white-space:nowrap">${fileLink(w.file, w.line)}</td><td class="mono">${esc(w.message)}</td></tr>`).join("")}</table></div>`;
+}
+
+// ---------------------------------------------------------------------------------------------- graph
+async function viewGraph(mode, seed, params) {
+  if (!mode) {
+    main.className = "";
+    main.innerHTML = `<h1>Graph explorer</h1><div class="card">
+      <p>Pick a starting point: search for a declaration (press <b>/</b>) and use <b>Explore graph</b>, or open a file and use <b>Import graph</b>.</p>
+      <p class="muted">In the graph: drag nodes, scroll to zoom, drag the background to pan. Click a node for details; double-click (or “Expand”) to load its neighbours; shift-click to pin/unpin.</p>
+      <div id="gstart" class="muted">Loading suggestions…</div></div>`;
+    const mu = await api("most_used");
+    const o = await api("overview");
+    $("#gstart").innerHTML = `<h3>Most used declarations</h3><div class="chips">${mu.slice(0, 20).map(d => `<a class="chip" href="#/graph/decl/${enc(d.uid)}"><span class="dot" style="background:${kindColor(d.kind)}"></span>${esc(d.name || d.uid)}</a>`).join("")}</div>
+      <h3>Most imported files</h3><div class="chips">${o.most_imported.slice(0, 12).map(f => `<a class="chip" href="#/graph/file/${enc(f.k)}">${esc(f.k)}</a>`).join("")}</div>`;
+    return;
+  }
+  const isFile = mode === "file";
+  const opts = {
+    depth: +(params.depth ?? (isFile ? 1 : 1)), dir: params.dir || "both", role: params.role || "all",
+    fanout: +(params.fanout || (isFile ? 40 : 25)), max: +(params.max || 150), examples: params.examples === "1",
+  };
+  main.innerHTML = `<div id="gwrap"><div id="gcanvas">
+      <svg id="gsvg"><defs>
+        <marker id="arr" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="var(--edge)"/></marker>
+        <marker id="arrhi" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="var(--edge-hi)"/></marker>
+      </defs><g id="gview"><g id="gedges"></g><g id="gnodes"></g></g></svg>
+      <div id="gctl">
+        <b>${isFile ? "Import graph" : "Dependency graph"}</b>
+        <label>depth <input type="number" id="o-depth" min="0" max="${isFile ? 6 : 4}" value="${opts.depth}"></label>
+        <label>direction <select id="o-dir"><option value="both">both</option><option value="deps">${isFile ? "imports" : "uses"}</option><option value="users">${isFile ? "imported by" : "used by"}</option></select></label>
+        ${isFile ? "" : `<label>role <select id="o-role"><option value="all">all</option><option value="statement">statement</option><option value="proof">proof</option></select></label>`}
+        <label title="Max neighbours followed per node and direction">fan-out <input type="number" id="o-fanout" min="1" max="500" value="${opts.fanout}"></label>
+        <label>max nodes <input type="number" id="o-max" min="10" max="400" value="${opts.max}"></label>
+        ${isFile ? "" : `<label><input type="checkbox" id="o-ex" ${opts.examples ? "checked" : ""}> examples</label>`}
+        <button class="btn" id="o-apply">Reload</button>
+        <span style="flex:1"></span>
+        <button class="btn" id="o-fit" title="Fit to view">Fit</button>
+        <button class="btn" id="o-layout" title="Toggle layered layout">Layered</button>
+        <button class="btn" id="o-export" title="Download as SVG">SVG</button>
+      </div>
+      <div id="glegend"></div><div id="gstatus"></div><div id="gtip"></div>
+    </div><div id="gside"><div class="muted">Click a node to see its details.</div></div></div>`;
+  $("#o-dir").value = opts.dir;
+  if (!isFile) $("#o-role").value = opts.role;
+  const readOpts = () => {
+    const p = new URLSearchParams({depth: $("#o-depth").value, dir: $("#o-dir").value, fanout: $("#o-fanout").value, max: $("#o-max").value});
+    if (!isFile) { p.set("role", $("#o-role").value); if ($("#o-ex").checked) p.set("examples", "1"); }
+    return p;
+  };
+  $("#o-apply").onclick = () => { location.hash = `#/graph/${mode}/${enc(seed)}?${readOpts()}`; };
+  const fetchGraph = (seeds, o) => isFile
+    ? api("file_graph", {path: seeds.join("\n"), depth: o.depth, dir: o.dir, fanout: o.fanout, max: o.max})
+    : api("graph", {uid: seeds.join("\n"), depth: o.depth, dir: o.dir, role: o.role, fanout: o.fanout, max: o.max, examples: o.examples ? 1 : 0});
+  const seeds = seed.split("\n");
+  const data = await fetchGraph(seeds, opts);
+  currentGraph = new GraphView($("#gsvg"), {isFile, seeds, opts, fetchGraph});
+  currentGraph.merge(data, null);
+  $("#o-fit").onclick = () => currentGraph.fit();
+  $("#o-layout").onclick = e => { currentGraph.layered = !currentGraph.layered; e.target.classList.toggle("primary", currentGraph.layered); currentGraph.reheat(1); };
+  $("#o-export").onclick = () => currentGraph.exportSvg();
+  // legend: only the kinds present
+  const present = new Set(currentGraph.nodes.map(n => n.kind));
+  $("#glegend").innerHTML = (isFile ? `<span><span class="dot" style="background:var(--k1)"></span>file (size = declarations)</span><span>→ imports</span>`
+      : KIND_GROUPS.filter(([, ks]) => ks.some(k => present.has(k)) || (!ks.length && [...present].some(k => !KIND_VAR[k])))
+          .map(([l, , v]) => `<span><span class="dot" style="background:var(${v})"></span>${l}</span>`).join("")
+        + `<span>— proof use</span><span>- - statement use</span><span>A → B: A uses B</span><span style="color:var(--critical)">◌ partial parse</span>`)
+    + `<span>◎ start node</span>`;
+}
+
+class GraphView {
+  constructor(svg, cfg) {
+    Object.assign(this, cfg);
+    this.svg = svg; this.view = $("#gview", svg); this.gE = $("#gedges", svg); this.gN = $("#gnodes", svg);
+    this.nodes = []; this.edges = []; this.byId = new Map(); this.edgeKeys = new Set();
+    this.k = 1; this.tx = 0; this.ty = 0; this.alpha = 1; this.running = true; this.layered = false;
+    this.selected = null; this.hover = null; this.expanded = new Set(this.seeds);
+    this.tip = $("#gtip"); this.status = $("#gstatus"); this.side = $("#gside");
+    this._bindPanZoom();
+    const loop = () => { if (!this.running) return; if (this.alpha > 0.005) { this.tick(); this.draw(); } this.raf = requestAnimationFrame(loop); };
+    this.raf = requestAnimationFrame(loop);
+    this._fitted = false;
+  }
+  stop() { this.running = false; cancelAnimationFrame(this.raf); }
+  reheat(a = 0.6) { this.alpha = Math.max(this.alpha, a); }
+  merge(data, around) {
+    const W = this.svg.clientWidth, H = this.svg.clientHeight;
+    const c = around ? {x: around.x, y: around.y} : {x: W / 2, y: H / 2};
+    let added = 0;
+    for (const n of data.nodes) {
+      const ex = this.byId.get(n.uid);
+      if (ex) { ex.hidden_deps = n.hidden_deps; ex.hidden_users = n.hidden_users; continue; }
+      const a = Math.random() * 2 * Math.PI, r = 30 + Math.random() * 60;
+      const node = {...n, x: c.x + r * Math.cos(a), y: c.y + r * Math.sin(a), vx: 0, vy: 0, seed: this.seeds.includes(n.uid)};
+      if (node.seed && !around) { node.x = c.x; node.y = c.y; }
+      this.nodes.push(node); this.byId.set(n.uid, node); added++;
+    }
+    for (const e of data.edges) {
+      const key = e.source + "\u0000" + e.target;
+      if (this.edgeKeys.has(key) || !this.byId.has(e.source) || !this.byId.has(e.target)) continue;
+      this.edgeKeys.add(key);
+      this.edges.push({s: this.byId.get(e.source), t: this.byId.get(e.target), roles: e.roles});
+    }
+    this._degrees();
+    this.build();
+    this.reheat(around ? 0.5 : 1);
+    this.status.textContent = `${this.nodes.length} nodes · ${this.edges.length} edges${data.truncated ? " · truncated at max nodes" : ""}`;
+    if (!this._fitted) { for (let i = 0; i < 120; i++) this.tick(); this.fit(); this._fitted = true; }
+    return added;
+  }
+  _degrees() {
+    for (const n of this.nodes) { n.inE = 0; n.outE = 0; }
+    for (const e of this.edges) { e.s.outE++; e.t.inE++; }
+    // Layer for the layered layout: longest path from sinks (dependencies at the bottom).
+    const out = new Map(this.nodes.map(n => [n, []]));
+    for (const e of this.edges) out.get(e.s).push(e.t);
+    const memo = new Map(), visiting = new Set();
+    const level = n => {
+      if (memo.has(n)) return memo.get(n);
+      if (visiting.has(n)) return 0;
+      visiting.add(n);
+      let l = 0; for (const t of out.get(n)) l = Math.max(l, level(t) + 1);
+      visiting.delete(n); memo.set(n, l); return l;
+    };
+    for (const n of this.nodes) n.layer = level(n);
+  }
+  radius(n) {
+    if (this.isFile) return 5 + Math.min(16, Math.sqrt(n.declarations || 1) * 0.9);
+    return 6 + Math.min(10, Math.sqrt(n.inE + n.hidden_users) * 1.6) + (n.seed ? 2 : 0);
+  }
+  label(n) {
+    const s = n.name || n.uid;
+    if (this.isFile) return s.split(".").slice(-2).join(".");
+    const parts = s.split(".");
+    return parts.length > 1 ? parts.slice(-2).join(".") : s;
+  }
+  build() {
+    const svgNS = "http://www.w3.org/2000/svg";
+    this.gE.textContent = ""; this.gN.textContent = "";
+    for (const e of this.edges) {
+      const p = document.createElementNS(svgNS, "line");
+      const proof = e.roles.includes("proof") || e.roles.includes("import");
+      p.setAttribute("class", "edge" + (proof ? "" : " statement"));
+      p.setAttribute("marker-end", "url(#arr)");
+      e.el = p; this.gE.appendChild(p);
+    }
+    for (const n of this.nodes) {
+      const g = document.createElementNS(svgNS, "g");
+      g.setAttribute("class", "node" + (n.seed ? " seed" : "") + (n.parse_status && n.parse_status !== "ok" ? " partial" : "") + (this.selected === n ? " sel" : ""));
+      const r = this.radius(n);
+      const isType = ["structure", "class", "inductive", "class inductive", "coinductive"].includes(n.kind);
+      const shape = document.createElementNS(svgNS, isType ? "rect" : "circle");
+      if (isType) { shape.setAttribute("x", -r); shape.setAttribute("y", -r); shape.setAttribute("width", 2 * r); shape.setAttribute("height", 2 * r); shape.setAttribute("rx", 3); }
+      else shape.setAttribute("r", r);
+      shape.style.fill = kindColor(n.kind);
+      g.appendChild(shape);
+      const t = document.createElementNS(svgNS, "text");
+      t.setAttribute("x", r + 4); t.setAttribute("dy", ".35em"); t.textContent = this.label(n);
+      g.appendChild(t);
+      const more = n.hidden_deps + n.hidden_users;
+      if (more > 0 || !this.expanded.has(n.uid)) {
+        const m = document.createElementNS(svgNS, "text");
+        m.setAttribute("class", "more"); m.setAttribute("x", r + 4); m.setAttribute("dy", "1.5em");
+        m.textContent = more > 0 ? `+${fmt(more)} more` : "";
+        g.appendChild(m);
+      }
+      n.el = g; n.r = r;
+      this._bindNode(n);
+      this.gN.appendChild(g);
+    }
+    this.highlight();
+    this.draw();
+  }
+  tick() {
+    const N = this.nodes, a = this.alpha;
+    const W = this.svg.clientWidth || 800, H = this.svg.clientHeight || 600;
+    // repulsion (O(n^2), fine for <= 400 nodes)
+    for (let i = 0; i < N.length; i++) {
+      const p = N[i];
+      for (let j = i + 1; j < N.length; j++) {
+        const q = N[j];
+        let dx = q.x - p.x, dy = q.y - p.y, d2 = dx * dx + dy * dy;
+        if (d2 < 1) { dx = Math.random() - 0.5; dy = Math.random() - 0.5; d2 = 1; }
+        if (d2 > 250000) continue;
+        const f = 900 * a / d2;
+        p.vx -= dx * f; p.vy -= dy * f; q.vx += dx * f; q.vy += dy * f;
+      }
+    }
+    // springs
+    for (const e of this.edges) {
+      const dx = e.t.x - e.s.x, dy = e.t.y - e.s.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
+      const deg = Math.min(e.s.inE + e.s.outE, e.t.inE + e.t.outE);
+      const L = 70 + e.s.r + e.t.r, f = (d - L) / d * a * 0.08 / Math.max(1, Math.sqrt(deg) * 0.5);
+      e.s.vx += dx * f; e.s.vy += dy * f; e.t.vx -= dx * f; e.t.vy -= dy * f;
+    }
+    const cx = W / 2, cy = H / 2;
+    const maxL = Math.max(1, ...N.map(n => n.layer));
+    for (const n of N) {
+      n.vx += (cx - n.x) * 0.004 * a; n.vy += (cy - n.y) * 0.004 * a;
+      if (this.layered) n.vy += ((H * 0.15 + (maxL - n.layer) / maxL * H * 0.7) - n.y) * 0.08 * a;  // users above deps
+      if (n.fixed) { n.vx = n.vy = 0; continue; }
+      n.vx *= 0.6; n.vy *= 0.6;
+      n.x += n.vx; n.y += n.vy;
+    }
+    this.alpha *= 0.985;
+  }
+  draw() {
+    for (const e of this.edges) {
+      const dx = e.t.x - e.s.x, dy = e.t.y - e.s.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
+      const ux = dx / d, uy = dy / d;
+      e.el.setAttribute("x1", e.s.x + ux * e.s.r); e.el.setAttribute("y1", e.s.y + uy * e.s.r);
+      e.el.setAttribute("x2", e.t.x - ux * (e.t.r + 2)); e.el.setAttribute("y2", e.t.y - uy * (e.t.r + 2));
+    }
+    for (const n of this.nodes) n.el.setAttribute("transform", `translate(${n.x.toFixed(1)},${n.y.toFixed(1)})`);
+  }
+  applyView() {
+    this.view.setAttribute("transform", `translate(${this.tx},${this.ty}) scale(${this.k})`);
+    // Keep labels legible when zoomed out (up to 2x their size in graph units), and hide them when tiny.
+    const s = Math.min(2, 1 / Math.min(1, this.k));
+    this.gN.style.fontSize = (11 * s) + "px";
+    this.svg.classList.toggle("nolabels", this.k * s < 0.55);
+  }
+  fit() {
+    if (!this.nodes.length) return;
+    const W = this.svg.clientWidth, H = this.svg.clientHeight;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const n of this.nodes) { x0 = Math.min(x0, n.x - 20); y0 = Math.min(y0, n.y - 20); x1 = Math.max(x1, n.x + 120); y1 = Math.max(y1, n.y + 20); }
+    const top = 60;
+    this.k = Math.min(2, (W - 20) / (x1 - x0), (H - top - 50) / (y1 - y0));
+    this.tx = (W - (x1 - x0) * this.k) / 2 - x0 * this.k;
+    this.ty = top + (H - top - 50 - (y1 - y0) * this.k) / 2 - y0 * this.k;
+    this.applyView();
+  }
+  toGraph(ev) { const b = this.svg.getBoundingClientRect(); return {x: (ev.clientX - b.left - this.tx) / this.k, y: (ev.clientY - b.top - this.ty) / this.k}; }
+  _bindPanZoom() {
+    let pan = null;
+    this.svg.addEventListener("wheel", ev => {
+      ev.preventDefault();
+      const b = this.svg.getBoundingClientRect(), mx = ev.clientX - b.left, my = ev.clientY - b.top;
+      const k2 = Math.max(0.05, Math.min(6, this.k * Math.exp(-ev.deltaY * 0.0015)));
+      this.tx = mx - (mx - this.tx) * k2 / this.k; this.ty = my - (my - this.ty) * k2 / this.k; this.k = k2;
+      this.applyView();
+    }, {passive: false});
+    this.svg.addEventListener("pointerdown", ev => {
+      if (ev.target.closest(".node")) return;
+      pan = {x: ev.clientX, y: ev.clientY, tx: this.tx, ty: this.ty, moved: false};
+      this.svg.classList.add("panning"); this.svg.setPointerCapture(ev.pointerId);
+    });
+    this.svg.addEventListener("pointermove", ev => {
+      if (this.drag) {
+        if (!this.drag.moved && Math.hypot(ev.clientX - this.dragStart.x, ev.clientY - this.dragStart.y) < 4) return;
+        const p = this.toGraph(ev); this.drag.x = p.x; this.drag.y = p.y; this.drag.moved = true;
+        this.reheat(0.3); this.draw(); return;
+      }
+      if (!pan) return;
+      if (Math.hypot(ev.clientX - pan.x, ev.clientY - pan.y) > 3) pan.moved = true;
+      this.tx = pan.tx + ev.clientX - pan.x; this.ty = pan.ty + ev.clientY - pan.y; this.applyView();
+    });
+    const end = ev => {
+      if (this.drag) {
+        const n = this.drag; this.drag = null;
+        if (!n.pinned) n.fixed = false;
+        if (!n.moved && ev.type === "pointerup") this.clickNode(n, ev);
+        return;
+      }
+      if (pan && !pan.moved && ev.type === "pointerup") this.select(null);
+      pan = null; this.svg.classList.remove("panning");
+    };
+    this.svg.addEventListener("pointerup", end);
+    this.svg.addEventListener("pointercancel", end);
+  }
+  _bindNode(n) {
+    const g = n.el;
+    g.addEventListener("pointerdown", ev => {
+      ev.stopPropagation();
+      this.drag = n; n.fixed = true; n.moved = false; this.dragStart = {x: ev.clientX, y: ev.clientY};
+      this.svg.setPointerCapture(ev.pointerId);
+    });
+    g.addEventListener("pointerenter", ev => { this.hover = n; this.highlight(); this.showTip(n, ev); });
+    g.addEventListener("pointermove", ev => this.showTip(n, ev));
+    g.addEventListener("pointerleave", () => { this.hover = null; this.highlight(); this.tip.style.display = "none"; });
+  }
+  clickNode(n, ev) {
+    const now = performance.now();
+    if (this._last && this._last.n === n && now - this._last.t < 350) { this._last = null; this.expand(n); return; }
+    this._last = {n, t: now};
+    if (ev.shiftKey) { n.pinned = !n.pinned; n.fixed = n.pinned; return; }
+    this.select(n);
+  }
+  showTip(n, ev) {
+    const b = this.svg.getBoundingClientRect();
+    this.tip.innerHTML = `<div class="mono"><b>${esc(n.name || n.uid)}</b></div><div class="muted">${esc(n.kind)}${n.file && !this.isFile ? " · " + esc(n.file) + ":" + n.start_line : ""}</div>
+      <div class="muted">${this.isFile ? `${fmt(n.declarations)} declarations · imports ${n.imports} · imported by ${n.imported_by}` : `uses ${n.outE} · used by ${n.inE} shown`}${n.hidden_deps + n.hidden_users ? ` · +${fmt(n.hidden_deps + n.hidden_users)} not shown` : ""}</div>`;
+    this.tip.style.display = "block";
+    const x = ev.clientX - b.left + 14, y = ev.clientY - b.top + 14;
+    this.tip.style.left = Math.min(x, b.width - this.tip.offsetWidth - 8) + "px"; this.tip.style.top = y + "px";
+  }
+  highlight() {
+    const f = this.hover || this.selected;
+    this.svg.classList.toggle("dim", !!f);
+    const nb = new Set(f ? [f] : []);
+    for (const e of this.edges) {
+      const on = f && (e.s === f || e.t === f);
+      e.el.classList.toggle("hi", !!on);
+      e.el.setAttribute("marker-end", on ? "url(#arrhi)" : "url(#arr)");
+      if (on) { nb.add(e.s); nb.add(e.t); }
+    }
+    for (const n of this.nodes) { n.el.classList.toggle("hi", nb.has(n)); n.el.classList.toggle("sel", n === this.selected); }
+  }
+  async expand(n, dir) {
+    this.status.textContent = `Loading neighbours of ${n.name || n.uid}…`;
+    const o = {...this.opts, depth: 1, dir: dir || this.opts.dir, fanout: Math.max(this.opts.fanout, 40)};
+    const data = await this.fetchGraph([n.uid], o);
+    // Edges between new nodes and the existing graph: ask for the edge set over the union.
+    this.expanded.add(n.uid);
+    const added = this.merge(data, n);
+    if (!this.isFile && added) {
+      const all = await this.fetchGraph(this.nodes.map(x => x.uid), {...this.opts, depth: 0, max: 400});
+      this.merge(all, n);
+    }
+    if (this.selected === n) this.select(n);
+  }
+  remove(n) {
+    this.nodes = this.nodes.filter(x => x !== n); this.byId.delete(n.uid);
+    this.edges = this.edges.filter(e => e.s !== n && e.t !== n);
+    this.edgeKeys = new Set(this.edges.map(e => e.s.uid + "\u0000" + e.t.uid));
+    if (this.selected === n) this.select(null);
+    this._degrees(); this.build(); this.reheat(0.3);
+    this.status.textContent = `${this.nodes.length} nodes · ${this.edges.length} edges`;
+  }
+  select(n) {
+    this.selected = n; this.highlight();
+    if (!n) { this.side.innerHTML = `<div class="muted">Click a node to see its details.</div>`; return; }
+    const ins = this.edges.filter(e => e.t === n).map(e => e.s), outs = this.edges.filter(e => e.s === n).map(e => e.t);
+    const li = list => list.map(x => `<div><a data-focus="${esc(x.uid)}" class="mono">${esc(x.name || x.uid)}</a></div>`).join("") || "<span class='muted'>none in view</span>";
+    const page = this.isFile ? fileHref(n.uid) : declHref(n.uid);
+    this.side.innerHTML = `<div class="mono" style="font-weight:650;word-break:break-all">${esc(n.name || n.uid)}</div>
+      <div class="row-flex" style="margin:6px 0">${this.isFile ? "" : kindBadge(n.kind)}${partialBadge(n.parse_status)}</div>
+      ${n.file && !this.isFile ? `<div>${fileLink(n.file, n.start_line)}</div>` : `<div class="muted">${fmt(n.declarations)} declarations</div>`}
+      <div class="row-flex" style="margin:10px 0">
+        <a class="btn primary" href="${page}">Open page</a>
+        <button class="btn" data-act="expand">Expand</button>
+        <button class="btn" data-act="deps">+ ${this.isFile ? "imports" : "uses"}</button>
+        <button class="btn" data-act="users">+ ${this.isFile ? "importers" : "users"}</button>
+        <a class="btn" href="#/graph/${this.isFile ? "file" : "decl"}/${enc(n.uid)}?${new URLSearchParams({depth: this.opts.depth, dir: this.opts.dir, fanout: this.opts.fanout, max: this.opts.max})}">Re-center</a>
+        <button class="btn" data-act="pin">${n.pinned ? "Unpin" : "Pin"}</button>
+        <button class="btn" data-act="remove">Hide</button>
+      </div>
+      ${n.hidden_deps || n.hidden_users ? `<div class="muted">Not shown (fan-out limit): ${n.hidden_deps ? fmt(n.hidden_deps) + " " + (this.isFile ? "imports" : "uses") : ""} ${n.hidden_users ? fmt(n.hidden_users) + " " + (this.isFile ? "importers" : "users") : ""}</div>` : ""}
+      <h3>${this.isFile ? "Imports" : "Uses"} (in view: ${outs.length})</h3>${li(outs)}
+      <h3>${this.isFile ? "Imported by" : "Used by"} (in view: ${ins.length})</h3>${li(ins)}
+      <div id="side-extra"></div>`;
+    this.side.querySelectorAll("[data-focus]").forEach(a => a.onclick = () => this.select(this.byId.get(a.dataset.focus)));
+    this.side.querySelectorAll("[data-act]").forEach(b => b.onclick = () => {
+      const act = b.dataset.act;
+      if (act === "expand") this.expand(n);
+      else if (act === "deps" || act === "users") this.expand(n, act);
+      else if (act === "pin") { n.pinned = !n.pinned; n.fixed = n.pinned; this.select(n); }
+      else if (act === "remove") this.remove(n);
+    });
+    if (!this.isFile) api("decl", {uid: n.uid}).then(r => {
+      const ex = $("#side-extra");
+      if (!ex || this.selected !== n || !r.decl) return;
+      ex.innerHTML = `<h3>Statement</h3><pre>${esc(r.decl.signature || r.decl.statement || "")}</pre>
+        ${r.decl.doc ? `<h3>Doc</h3><div style="white-space:pre-wrap;font-size:13px">${esc(r.decl.doc)}</div>` : ""}
+        <div class="muted" style="margin-top:6px">Used by ${fmt(r.used_by_count)} declarations in total.</div>`;
+    });
+  }
+  exportSvg() {
+    const clone = this.svg.cloneNode(true);
+    const cs = getComputedStyle(document.documentElement);
+    const vars = ["--k1", "--k2", "--k3", "--k4", "--k5", "--k6", "--k7", "--edge", "--edge-hi", "--surface-0", "--surface-1", "--text-primary", "--text-secondary", "--critical", "--accent"];
+    const style = `:root{${vars.map(v => `${v}:${cs.getPropertyValue(v)}`).join(";")}}` + [...document.styleSheets[0].cssRules].map(r => r.cssText).filter(t => /^\.(node|edge|dim)/.test(t)).join("\n");
+    clone.insertAdjacentHTML("afterbegin", `<style>${style}</style><rect width="100%" height="100%" fill="${cs.getPropertyValue("--surface-0")}"/>`);
+    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    const blob = new Blob([clone.outerHTML], {type: "image/svg+xml"});
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "graph.svg"; a.click();
+  }
+}
+
+route();
+</script>
+</body>
+</html>

@@ -29,6 +29,9 @@ python3 -m lean_pipeline graph out/mil.sqlite --focus MyNat --format svg -o myna
 # Show database statistics
 python3 -m lean_pipeline stats out/mil.sqlite
 
+# Explore the database in the browser (http://127.0.0.1:8000/)
+python3 -m lean_pipeline serve out/mil.sqlite --port 8000
+
 # Run unit tests
 python3 -m unittest discover tests
 
@@ -107,6 +110,16 @@ By default, the `graph` subcommand creates a simplified view instead of all raw 
 
 On `mathematics_in_lean`, `--raw` creates a `126,000 × 390 pt` canvas. The default view reduces this to `3,200 × 3,600 pt` (or `2,250 × 2,600 pt` with `--exclude solutions`).
 
+## Web Explorer
+
+`serve` starts a local web app (standard library only, no external JavaScript) that reads the database on demand. It opens the database read-only, so it does not load the whole file: on the full `mathlib4` database (1.9 GB) it starts in under a second and most queries finish in a few milliseconds.
+
+* **Overview:** counts, declaration kinds, most-used declarations, namespaces, tactics, proof strategies, and the most-imported and largest files.
+* **Search** (`/` key): declarations (exact, suffix, and substring matches), namespaces, files, and tactics.
+* **Declaration pages:** signature, parameters, documentation, attributes, the references it makes (repository, core, unresolved; statement or proof), the declarations that use it (paginated), the proof-step tree, proof structure, source, and the full JSON record.
+* **File, namespace, and tactic pages:** imports and importers, which files a file depends on, sub-namespaces, and which declarations use each tactic.
+* **Interactive graphs:** the dependency neighborhood of a declaration and the import graph of a file. You can set depth, direction, and role, and limit how many neighbors each node follows ("fan-out") so widely used declarations stay readable. Drag nodes, scroll to zoom, and click a node to see its details. Double-click a node or use **Expand** to load its neighbors; shift-click pins a node. **Layered** places users above their dependencies, and **SVG** exports the current view.
+
 ## Repository Layout
 
 | Path | Function |
@@ -115,13 +128,14 @@ On `mathematics_in_lean`, `--raw` creates a `126,000 × 390 pt` canvas. The defa
 | `extractor/LeanExtract/Compat.lean` | Defines parser shims for Mathlib syntax and a fallback rule for unknown tactics. |
 | `extractor/LeanExtract/Extract.lean` | Extracts declarations, binders, references, and proof-step trees. |
 | `extractor/LeanExtract/Driver.lean` | Runs the command loop, tracks scopes, and replays syntax extensions across imports. |
-| `lean_pipeline/cli.py` | Implements CLI commands (`extract`, `show`, `graph`, `stats`). |
+| `lean_pipeline/cli.py` | Implements CLI commands (`extract`, `show`, `graph`, `stats`, `serve`). |
 | `lean_pipeline/runner.py` | Builds and runs `lean-extract`, and finds `.lean` files. |
 | `lean_pipeline/resolve.py` | Resolves identifiers across the repository. |
 | `lean_pipeline/structure.py` | Summarizes proof strategies, branches, assertions, and tactics. |
 | `lean_pipeline/pipeline.py` | Builds unified records (`Design.md` §4). |
 | `lean_pipeline/db.py` | Defines the SQLite database schema. |
 | `lean_pipeline/graph.py` | Renders dependency graphs (DOT, JSON, SVG, PNG, PDF). |
+| `lean_pipeline/web.py`, `lean_pipeline/web/index.html` | Web explorer: JSON API server and single-page frontend. |
 | `tests/` | Contains fixture repositories and end-to-end tests. |
 
 ## Benchmarks and Test Repositories
