@@ -1,0 +1,14 @@
+# Lean build output
+.lake/
+
+# Python
+__pycache__/
+*.pyc
+
+# Generated extraction results
+out/
+*.sqlite
+*.jsonl
+
+# Third-party test repositories (see README: "Test repositories")
+TestRepos/
